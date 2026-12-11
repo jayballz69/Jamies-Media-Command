@@ -17,7 +17,7 @@ SCHOOL_HOLIDAYS = [
 ]
 # End of the December 2029 holiday was not published; do not guess it.
 DEFAULT_TOGGLES = {"seasonal_enabled": False, "seasonal_halloween": True,
-    "seasonal_christmas": True, "seasonal_easter": True, "seasonal_st_patrick": True,
+    "seasonal_christmas": True, "seasonal_christmas_takeover": False, "seasonal_easter": True, "seasonal_st_patrick": True,
     "seasonal_qld_school": True, "seasonal_new_year": False,
     "seasonal_valentine": False, "seasonal_star_wars": False}
 

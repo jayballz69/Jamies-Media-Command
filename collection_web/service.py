@@ -551,6 +551,11 @@ class Service:
         settings = state['settings']
         permanent = self._permanent_choices(state)
         drift_ids = self._choose_pool(state) if state['drift'].get('pool_ids') else []
+        from .christmas_home import choices as christmas_choices
+        festive = christmas_choices(state)
+        if festive is not None:
+            permanent = []
+            drift_ids = [c['id'] for c in festive]
         selected = {c['id'] for c in permanent} | set(drift_ids)
         pinned, excluded = [], []
         def brief(c, reason=''):
@@ -579,7 +584,7 @@ class Service:
             else:
                 reason = 'Other shelves have priority for the next slots'
             excluded.append(brief(c, reason))
-        return {'permanent': [brief(c) for c in permanent],
+        return {'christmas_takeover': festive is not None, 'permanent': [brief(c) for c in permanent],
                 'drift': [brief(c) for identity in drift_ids for c in state['collections'] if c['id'] == identity],
                 'pinned': pinned, 'excluded': excluded,
                 'home_enabled': settings['advanced']['home_enabled'],
@@ -670,6 +675,17 @@ class Service:
 
     def _apply_home(self, state, chosen, progress, *, rotate_permanent, replacement):
         from .curation import validate_candidate
+        from .christmas_home import choices as christmas_choices
+        festive = christmas_choices(state)
+        if festive is not None:
+            if not festive:
+                raise DomainError('Christmas takeover needs a reviewed Christmas collection. Existing Home shelves are retained.')
+            for candidate in festive:
+                if candidate['status'] != 'published':
+                    self.publish(candidate['id'], progress)
+            state = self.store.read()
+            chosen = [collection_by_id(state,c['id']) for c in festive]
+            replacement = True
         settings = state["settings"]
         chosen = list(chosen) + [c for c in state['collections'] if c.get('pinned_home')
             and c.get('managed') and c['status']=='published' and c['id'] not in {r['id'] for r in chosen}]
@@ -690,6 +706,13 @@ class Service:
                 providers.set_visibility(settings, candidate, False, state["server_id"])
                 self.store.update(lambda current, cid=candidate["id"]: collection_by_id(current, cid).update(home=False))
         def finish(current):
+            current['drift']['christmas_takeover_active'] = festive is not None
+            if festive is not None:
+                current['drift']['current_batch_ids'] = temporary_ids
+                current['drift']['incremental'] = True
+                for c in current['collections']:
+                    if c['id'] in selected and not c.get('pinned_home'):
+                        c['last_christmas_shown_at'] = time.time()
             old_ids = set(current["drift"].get("active_batch_ids", []))
             drift_switched = replacement and (not rotate_permanent or set(temporary_ids) != old_ids)
             retired = 0
@@ -717,12 +740,16 @@ class Service:
         state = self.store.read()
         if not state["settings"]["advanced"]["home_enabled"]:
             raise DomainError("Enable Plex Home in Advanced settings to rotate shelves.")
+        from .christmas_home import enabled as christmas_enabled
+        takeover = christmas_enabled(state)
         permanent = self._permanent_choices(state)
         drift, replacement = self._drift_choices(state)
         chosen = permanent + drift
         if not chosen and not any(c.get("home") and c.get("managed") for c in state["collections"]):
             raise DomainError("Publish a collection and add it to rotation first.")
         self._apply_home(state, chosen, progress, rotate_permanent=True, replacement=replacement)
+        if takeover:
+            return 'Rotated Christmas collections on Home; pinned shelves retained. Normal rotation resumes after Christmas.'
         return f"Rotated {len(permanent)} permanent shelves alongside {len(drift)} Drift shelves."
 
     def request_missing(self, identity, payload, progress):
@@ -1093,10 +1120,12 @@ class Service:
             last_drift = 0
         pending_requests = any(item.get("requested_at") for c in state["collections"] if c["status"] != "archived"
                                for field in ("missing", "available") for item in c.get(field, []))
+        from .christmas_home import enabled as christmas_enabled
+        takeover_changed = christmas_enabled(state, now) != bool(state['drift'].get('christmas_takeover_active'))
         due = [
             ("request status", pending_requests, state.get("requests_checked_at", 0), 1/60, self.refresh_requests),
             ("rotation", settings["advanced"]["schedule_enabled"] and settings["advanced"]["home_enabled"],
-             state["last_rotation_at"], settings["rotation_hours"], self.rotate),
+             0 if takeover_changed else state["last_rotation_at"], settings["rotation_hours"], self.rotate),
             ("Drift", settings["advanced"].get("drift_schedule_enabled") and settings.get("llm_model")
              and not state["drift"]["diagnostics"].get("needs_attention"),
              last_drift, drift_hours, self.refresh_drift),
