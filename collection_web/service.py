@@ -1032,10 +1032,12 @@ class Service:
             self.store.update(lambda current: current.setdefault('new_arrivals', {}).update(
                 error='Arrival review could not finish. Pending titles are retained; use Review new arrivals to retry.'))
             raise
-        if not reviewed:
-            return 'No new titles awaiting review, or no published permanent collections yet.'
-        self.store.update(lambda current: save_review(current, suggestions, reviewed))
-        return f"Reviewed {len(reviewed)} new titles; found {len(suggestions)} collection suggestions. Nothing added automatically."
+        if reviewed:
+            self.store.update(lambda current: save_review(current, suggestions, reviewed))
+        from .auto_arrivals import apply_clear_matches
+        added = apply_clear_matches(self, lambda prompt: providers.call_llm(state['settings'], prompt), progress)
+        self.store.update(lambda current: current.setdefault('new_arrivals', {}).update(last_review_at=time.time()))
+        return f"Reviewed {len(reviewed)} new titles; found {len(suggestions)} suggestions; automatically added {added} clear matches."
 
     def configure_family_shelf(self, payload, progress):
         from .family_shelf import configure
@@ -1109,7 +1111,10 @@ class Service:
              and state['synced_at'] > state.get('family_shelf',{}).get('last_checked_at',0),
              state.get('family_shelf',{}).get('last_checked_at',0), 0, self.refresh_family_shelf),
             ("new arrivals", settings["advanced"].get("new_arrival_suggestions") and bool(settings.get("llm_model"))
-             and bool(state.get("new_arrivals", {}).get("pending")),
+             and (bool(state.get("new_arrivals", {}).get("pending")) or
+                  (settings["advanced"].get("auto_add_clear_arrivals") and any(
+                      r['status']=='pending' and not r.get('auto_checked_at')
+                      for r in state.get('new_arrivals',{}).get('suggestions',[])))),
              state.get("new_arrivals", {}).get("last_review_at", 0), 24, self.review_new_arrivals),
         ]
         for kind, enabled, last_success, hours, operation in due:

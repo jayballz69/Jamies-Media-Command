@@ -23,7 +23,7 @@ DEFAULT_SETTINGS = {
     "advanced": {"watch_inspiration": True, "schedule_enabled": False, "drift_schedule_enabled": False,
                  "auto_publish": False, "home_enabled": True, "shared_home": False,
                  "missing_suggestions": True, "diversity": True, "sync_enabled": True,
-                 "new_arrival_suggestions": False},
+                 "new_arrival_suggestions": False, "auto_add_clear_arrivals": False},
 }
 from .seasonal import DEFAULT_TOGGLES
 DEFAULT_SETTINGS["advanced"].update(DEFAULT_TOGGLES)
