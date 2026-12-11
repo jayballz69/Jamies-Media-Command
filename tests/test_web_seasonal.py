@@ -37,8 +37,26 @@ def test_editor_receives_calendar_and_only_keeps_supplied_event_tags():
         data=json.loads(prompt.split("\nINPUT_JSON:\n")[1]);calls.append(data)
         result=editor(prompt)
         for row in result.get("collections",[]):
-            row["seasonal_events"]=[{"id":events[0]["id"],"reason":"Specific supernatural stories fit Halloween."},{"id":"invented","reason":"No"}]
+            row["seasonal_events"]=[{"id":events[0]["id"],"fits":True,"reason":"Specific supernatural stories fit Halloween."},{"id":"invented","reason":"No"}]
         return result
     result=generate_batch(library_rows(20),[],[],{"batch_size":4,"creative_editor":True,"seasonal_events":events},model)
     assert all(call["seasonal_events"]==events for call in calls)
     assert all(c["seasonal_events"]==[{"id":events[0]["id"],"reason":"Specific supernatural stories fit Halloween."}] for c in result["collections"])
+
+
+def test_editor_negative_or_unspecified_seasonal_verdict_has_no_priority():
+    from collection_web.curation import generate_batch
+    from test_web_curation import library_rows
+    from test_web_editorial import editor
+    events=active_events(SETTINGS,date(2026,12,11))
+    def model(prompt):
+        result=editor(prompt)
+        for row in result.get('collections',[]):
+            row['seasonal_events']=[
+                {'id':events[0]['id'],'fits':False,'reason':'This is not a Christmas collection.'},
+                {'id':events[0]['id'],'reason':'No explicit verdict supplied.'},
+                {'id':events[0]['id'],'fits':'true','reason':'A string is not a verdict.'}]
+        return result
+    result=generate_batch(library_rows(20),[],[],{'batch_size':4,'creative_editor':True,'seasonal_events':events},model)
+    assert result['collections']
+    assert all(not c['seasonal_events'] for c in result['collections'])

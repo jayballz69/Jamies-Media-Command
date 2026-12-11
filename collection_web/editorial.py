@@ -76,7 +76,7 @@ SCHEMA = {"reason":"Overall editorial assessment", "collections":[{
     "name":"earned final title", "description":"short invitation", "thesis":"clear actual connection",
     "name_reason":"why this name fits", "size_reason":"why this selection works", "decision_reason":"verdict",
     "coherence":8,"quality":8,"originality":8,
-    "seasonal_events":[{"id":"one supplied seasonal event ID, or omit if not applicable","reason":"why all retained items make an appropriate shelf for this event/audience"}],
+    "seasonal_events":[{"id":"one supplied seasonal event ID, or omit if not applicable","fits":True,"reason":"why all retained items make an appropriate shelf for this event/audience"}],
     "item_reviews":[{"id":"exact retained owned ID","fit":8,"reason":"specific factual fit"}]}]}
 
 
@@ -144,7 +144,7 @@ def generate(library, existing, history, settings, llm, progress=None):
             "item_count":len(row.get("items", [])),
             "items":[c._facts(i, False) for i in row.get("items", [])[:40]],
             "items_truncated":len(row.get("items", []))>40} for _,row in references[:20]]
-        answer=c._call(llm,EDITOR + ("\n" + DIRECTION + "\nAssign seasonal_events only to genuinely fitting shelves, with an evidence-based reason. School holiday endorsements must suit ages 10-16 based on actual stories and age ratings. Otherwise leave seasonal_events empty." if settings.get("seasonal_events") else ""),SCHEMA,{"stage":"pool_editor","candidates":[
+        answer=c._call(llm,EDITOR + ("\n" + DIRECTION + "\nAssign seasonal_events only to genuinely fitting shelves, with fits=true and an evidence-based reason. Negative verdicts must use fits=false or omit the event; a reason explaining that a shelf is NOT seasonal is not an endorsement. School holiday endorsements must suit ages 10-16 based on actual stories and age ratings. Otherwise leave seasonal_events empty." if settings.get("seasonal_events") else ""),SCHEMA,{"stage":"pool_editor","candidates":[
             {**r,"items":[c._facts(i) for i in r['items']]} for r in candidates],"memory":memory,
             "existing_collections":comparisons,"seasonal_events":settings.get("seasonal_events", [])})
         diagnostics["model_calls"]+=1
@@ -195,7 +195,7 @@ def generate(library, existing, history, settings, llm, progress=None):
         allowed_events = {event["id"] for event in settings.get("seasonal_events", [])}
         tags = decision.get("seasonal_events", [])
         row["seasonal_events"] = [{"id":tag["id"],"reason":c._text(tag.get("reason"),700)}
-            for tag in tags if isinstance(tag,dict) and tag.get("id") in allowed_events and c._text(tag.get("reason"))] if isinstance(tags,list) else []
+            for tag in tags if isinstance(tag,dict) and tag.get("fits") is True and tag.get("id") in allowed_events and c._text(tag.get("reason"))] if isinstance(tags,list) else []
         names.add(c._norm(row['name']));result['collections'].append(row)
     kept=result['collections'];diagnostics.update(publishable=bool(kept),selected=len(kept),
         partial=len(kept)<target,previous_batch_retained=len(kept)<target,editor_reason=reason,
