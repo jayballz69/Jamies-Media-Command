@@ -1090,6 +1090,11 @@ class Service:
             ("Drift", settings["advanced"].get("drift_schedule_enabled") and settings.get("llm_model")
              and not state["drift"]["diagnostics"].get("needs_attention"),
              last_drift, drift_hours, self.refresh_drift),
+            # Switching reviewed shelves needs no curator call. Keep it independent
+            # of generation failures, expired pools and seasonal refresh retries.
+            ("Drift switch", settings["advanced"].get("drift_schedule_enabled") and automatic
+             and settings["advanced"]["home_enabled"] and bool(state["drift"].get("pool_ids")),
+             state["drift"].get("last_activated_at", 0), settings["drift_interval_hours"], self.switch_drift),
             ("library sync", settings["advanced"].get("sync_enabled", True) and bool(settings.get("plex_token")),
              state["synced_at"], settings.get("library_sync_minutes", 10) / 60, self.sync),
             ("family shelf", state.get('family_shelf',{}).get('enabled')

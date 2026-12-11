@@ -252,6 +252,29 @@ class ServiceWorkflowTests(TestCase):
             self.service.schedule_once(now=1_000_000)
         submit.assert_not_called()
 
+    def test_degraded_drift_still_switches_existing_pool_without_paid_calls(self):
+        def seed(state):
+            state['settings']['advanced'].update(drift_schedule_enabled=True, auto_publish=True)
+            state['settings'].update(llm_model='test')
+            state['drift'].update(pool_ids=['saved'], last_activated_at=1,
+                                  diagnostics={'needs_attention':True})
+        self.store.update(seed)
+        with patch.object(self.service, 'submit') as submit, patch.object(self.service, 'switch_drift') as switch, patch.object(self.service, 'generate') as generate:
+            self.service.schedule_once(now=1_000_000)
+            self.assertEqual(submit.call_args.args[0], 'Scheduled Drift switch')
+            with patch('collection_web.service.time.time', return_value=1):
+                submit.call_args.args[1](lambda _: None)
+            switch.assert_called_once()
+            generate.assert_not_called()
+            submit.reset_mock()
+            self.store.update(lambda state: state['drift'].update(last_activated_at=999_900))
+            self.service.schedule_once(now=1_000_030)
+            submit.assert_not_called()
+        self.store.update(lambda state: state['settings']['advanced'].update(auto_publish=False))
+        with patch.object(self.service, 'submit') as submit:
+            self.service.schedule_once(now=2_000_000)
+            submit.assert_not_called()
+
     def test_requested_arrivals_join_published_manual_shelf_with_live_conflict_guard(self):
         candidate = {"id": "tracked", "name": "Tracked", "media_type": "movie", "origin": "manual", "status": "published",
                      "managed": True, "auto_add_arrivals": True, "items": self.rows[:5], "plex_id": "remote",
