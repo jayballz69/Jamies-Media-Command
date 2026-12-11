@@ -7,6 +7,7 @@ import math
 from . import curation as c
 from .store import DomainError
 from .seasonal import DIRECTION
+from .overlap import repeated_lineup
 
 CREATIVE = """You curate a home cinema, not a taxonomy. Discover compelling shelves people
 will enjoy browsing, using this real movie/TV inventory. Give each idea a natural,
@@ -196,6 +197,12 @@ def generate(library, existing, history, settings, llm, progress=None):
         tags = decision.get("seasonal_events", [])
         row["seasonal_events"] = [{"id":tag["id"],"reason":c._text(tag.get("reason"),700)}
             for tag in tags if isinstance(tag,dict) and tag.get("fits") is True and tag.get("id") in allowed_events and c._text(tag.get("reason"))] if isinstance(tags,list) else []
+        duplicate = next((other for other in existing + result['collections']
+                          if repeated_lineup(row, other)), None)
+        if duplicate is not None:
+            diagnostics['rejected'].append({'concept':row['concept'],
+                'reason':'Near-identical lineup already represented by ' + str(duplicate.get('name', 'another collection')) + '.'})
+            continue
         names.add(c._norm(row['name']));result['collections'].append(row)
     kept=result['collections'];diagnostics.update(publishable=bool(kept),selected=len(kept),
         partial=len(kept)<target,previous_batch_retained=len(kept)<target,editor_reason=reason,

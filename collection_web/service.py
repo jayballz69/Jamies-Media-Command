@@ -14,6 +14,7 @@ import uuid
 
 from . import integrations as providers
 from .matching import external_ids, id_relation, library_matches, request_identity
+from .overlap import repeated_lineup
 from .seasonal import active_events, context_key, seasonal_rank
 from .store import DEFAULT_SETTINGS, DomainError, SECRETS, event
 
@@ -600,16 +601,23 @@ class Service:
                             ("show", settings["drift_tv_slots"])):
             eligible = sorted((c for c in pool if c["media_type"] == kind),
                               key=lambda c: (seasonal_rank(c, active_events(settings)), bool(c.get("home")), c.get("last_drift_shown_at", 0)))
-            chosen.extend(eligible[:count])
+            for candidate in eligible:
+                if sum(c['media_type'] == kind for c in chosen) >= count:
+                    break
+                if not any(repeated_lineup(candidate, c) for c in chosen):
+                    chosen.append(candidate)
         active = set(state["drift"].get("active_batch_ids", []))
         previous = [c for c in state["collections"] if c["id"] in active and self.temporary(c)
                     and self.eligible(c) and c not in chosen]
         for kind, count in (("movie", settings["drift_slots"] - settings["drift_tv_slots"]),
                             ("show", settings["drift_tv_slots"])):
             needed = max(0, count - sum(c["media_type"] == kind for c in chosen))
-            chosen.extend([c for c in previous if c["media_type"] == kind][:needed])
+            for candidate in previous:
+                if needed and candidate['media_type'] == kind and not any(repeated_lineup(candidate, c) for c in chosen):
+                    chosen.append(candidate)
+                    needed -= 1
         for c in previous:
-            if c in chosen:
+            if c in chosen or any(repeated_lineup(c, pick) for pick in chosen):
                 continue
             if len(chosen) >= settings["drift_slots"]:
                 break
