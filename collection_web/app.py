@@ -412,6 +412,9 @@ def create_app(data_dir=None, password=None, start_scheduler=False, legacy_dir=N
         collection_by_id(store.read(), identity)
         if action == "publish":
             return job("Publish collection", lambda progress: service.publish(identity, progress))
+        if action == "reuse-christmas":
+            from .christmas_home import reuse
+            return job("Reuse Christmas collection", lambda progress: reuse(service, identity, progress))
         if action == "archive":
             return job("Retire collection", lambda progress: service.archive(identity, progress))
         if action == "improve":
