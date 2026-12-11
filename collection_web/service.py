@@ -554,8 +554,9 @@ class Service:
         from .christmas_home import choices as christmas_choices
         festive = christmas_choices(state)
         if festive is not None:
-            permanent = []
-            drift_ids = [c['id'] for c in festive]
+            permanent = [c for c in permanent if c['media_type']=='show']
+            drift_ids = [c['id'] for c in festive] + [identity for identity in drift_ids
+                if collection_by_id(state,identity)['media_type']=='show'][:settings['drift_tv_slots']]
         selected = {c['id'] for c in permanent} | set(drift_ids)
         pinned, excluded = [], []
         def brief(c, reason=''):
@@ -634,7 +635,11 @@ class Service:
         current_ids = state["drift"].get("current_batch_ids", [])
         current = [c for c in state["collections"] if c["id"] in current_ids and self.temporary(c)]
         order = {identity: index for index, identity in enumerate(current_ids)}
-        current = sorted(current, key=lambda c: order[c["id"]])[:slots]
+        from .christmas_home import enabled as christmas_enabled
+        takeover = christmas_enabled(state)
+        current = sorted(current, key=lambda c: order[c["id"]])
+        if not takeover:
+            current = current[:slots]
         # A partly published replacement cannot displace the last complete batch.
         ready = bool(current) and (len(current) >= slots or state["drift"].get("incremental")) and all(self.eligible(c) for c in current)
         if ready:
@@ -643,7 +648,7 @@ class Service:
         previous = [c for c in state["collections"] if c["id"] in active and self.temporary(c) and self.eligible(c)]
         if not previous and not active:
             previous = [c for c in state["collections"] if self.temporary(c) and self.eligible(c) and c.get("home")]
-        return previous[:slots], False
+        return (previous if takeover else previous[:slots]), False
 
     def activate_drift(self, progress):
         """Publish reviewed discoveries before replacing temporary Home slots."""
@@ -678,13 +683,14 @@ class Service:
         from .christmas_home import choices as christmas_choices
         festive = christmas_choices(state)
         if festive is not None:
-            if not festive:
+            if not festive and (state['settings']['permanent_movie_slots'] + state['settings']['drift_slots'] - state['settings']['drift_tv_slots'] > 0):
                 raise DomainError('Christmas takeover needs a reviewed Christmas collection. Existing Home shelves are retained.')
             for candidate in festive:
                 if candidate['status'] != 'published':
                     self.publish(candidate['id'], progress)
             state = self.store.read()
-            chosen = [collection_by_id(state,c['id']) for c in festive]
+            tv = [c for c in chosen if c['media_type']=='show']
+            chosen = [collection_by_id(state,c['id']) for c in festive] + tv
             replacement = True
         settings = state["settings"]
         chosen = list(chosen) + [c for c in state['collections'] if c.get('pinned_home')
@@ -711,7 +717,7 @@ class Service:
                 current['drift']['current_batch_ids'] = temporary_ids
                 current['drift']['incremental'] = True
                 for c in current['collections']:
-                    if c['id'] in selected and not c.get('pinned_home'):
+                    if c['id'] in {f['id'] for f in festive}:
                         c['last_christmas_shown_at'] = time.time()
             old_ids = set(current["drift"].get("active_batch_ids", []))
             drift_switched = replacement and (not rotate_permanent or set(temporary_ids) != old_ids)
@@ -749,7 +755,7 @@ class Service:
             raise DomainError("Publish a collection and add it to rotation first.")
         self._apply_home(state, chosen, progress, rotate_permanent=True, replacement=replacement)
         if takeover:
-            return 'Rotated Christmas collections on Home; pinned shelves retained. Normal rotation resumes after Christmas.'
+            return 'Rotated Christmas movie collections on Home; normal TV rotation and pinned shelves retained.'
         return f"Rotated {len(permanent)} permanent shelves alongside {len(drift)} Drift shelves."
 
     def request_missing(self, identity, payload, progress):

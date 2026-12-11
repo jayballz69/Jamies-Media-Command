@@ -13,11 +13,12 @@ def choices(state):
     from .curation import validate_candidate
     events={e['id'] for e in active_events(state['settings']) if e['kind']=='christmas'}
     pool=[c for c in state['collections'] if c['status'] in {'draft','published'}
-          and c.get('managed') and not c.get('pinned_home')
+          and c.get('managed') and c.get('media_type')=='movie' and not c.get('pinned_home')
           and any(t.get('id') in events and t.get('reason') for t in c.get('seasonal_events',[]))
           and not validate_candidate(c,state['library'])]
     pool.sort(key=lambda c:(bool(c.get('home')),c.get('last_christmas_shown_at',0),c['id']))
-    s=state['settings'];slots=s['permanent_movie_slots']+s['permanent_show_slots']+s['drift_slots']
+    s=state['settings'];slots=s['permanent_movie_slots']+s['drift_slots']-s['drift_tv_slots']
+    if slots<=0:return []
     # Leave one shelf in reserve when possible so each switch has a fresh option.
     limit=min(max(1,slots),max(1,len(pool)-1))
     chosen=[]

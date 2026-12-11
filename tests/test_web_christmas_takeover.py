@@ -34,7 +34,8 @@ def test_takeover_replaces_ordinary_slots_and_restores_without_changing_pool(run
             service.rotate(lambda _:None)
             first={c['id'] for c in store.read()['collections'] if c['home']}
             assert len(first)==7 and 'First Dibs' in first
-            assert all(i=='First Dibs' or i.startswith('festive-') for i in first)
+            assert sum(i.startswith('tv-') for i in first)==2
+            assert sum(i.startswith('festive-') for i in first)==4
             service.rotate(lambda _:None)
             assert first!={c['id'] for c in store.read()['collections'] if c['home']}
         with patch('collection_web.seasonal.local_day',return_value=date(2026,12,26)):
@@ -73,3 +74,24 @@ def test_reuse_stale_review_keeps_archive_unchanged(runtime):
         with pytest.raises(DomainError,match='fresh review'):reuse(service,'festive-0',lambda _:None)
         publish.assert_not_called()
     assert store.read()==before
+
+
+def test_movie_takeover_preserves_tv_drift_across_repeated_rotations(runtime):
+    store,service=runtime;setup_pool(store)
+    def seed(s):
+        rows=[shelf('drift-tv-'+str(i),'show',drift=True) for i in range(2)]
+        s['collections'].extend(rows)
+        s['drift']['current_batch_ids']=['festive-'+str(i) for i in range(4)]+[c['id'] for c in rows]
+        s['drift']['pool_ids'] += [c['id'] for c in rows]
+        s['drift']['incremental']=True
+    store.update(seed)
+    with patch('collection_web.seasonal.local_day',return_value=date(2026,12,20)), patch('collection_web.curation.validate_candidate',return_value=[]), patch('collection_web.integrations.set_visibility'):
+        for _ in range(2):
+            service.rotate(lambda _:None)
+            homes=[c for c in store.read()['collections'] if c['home']]
+            assert sum(c['media_type']=='show' and c['permanent'] for c in homes)==2
+            assert {c['id'] for c in homes if c['media_type']=='show' and not c['permanent']}=={'drift-tv-0','drift-tv-1'}
+            assert sum(c['media_type']=='movie' and not c.get('pinned_home') for c in homes)==4
+        preview=service.rotation_preview()
+        assert len(preview['permanent'])==2
+        assert sum(c['media_type']=='show' for c in preview['drift'])==2
